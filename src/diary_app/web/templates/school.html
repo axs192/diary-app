@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Diary · School{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="eyebrow">Diary</div>
+  <h1 class="title">School</h1>
+</div>
+
+{% if not configured %}
+<div class="card">
+  <p>Add your school's calendar and news addresses in <a href="/settings?section=school">Settings &rsaquo; School</a> to see them here.</p>
+</div>
+{% else %}
+{% for problem in problems %}
+<p class="notice notice-warn" role="status">{{ problem }} <a href="/settings?section=school">Settings</a></p>
+{% endfor %}
+<p class="muted cal-status">{{ synced }}</p>
+
+<div class="school row">
+  <section class="school-events card" aria-label="Coming up at school">
+    <h2 class="section-title">Coming up</h2>
+    {% for month, events in months %}
+    <h3 class="school-month">{{ month }}</h3>
+    <ul class="school-list">
+      {% for e in events %}
+      <li class="school-event">
+        <span class="school-date">{{ e.start.strftime("%a") }} {{ e.start.day }}</span>
+        <span class="school-what">
+          <span class="school-title">{{ e.title }}</span>
+          {% if not e.all_day %}
+          <span class="school-when">{{ e.start|clock }}</span>
+          {% elif (e|last_day) > e.start.date() %}
+          <span class="school-when">to {{ (e|last_day).strftime("%a") }} {{ (e|last_day).day }}{% if (e|last_day).month != e.start.month %} {{ (e|last_day).strftime("%b") }}{% endif %}</span>
+          {% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted cal-empty">Nothing coming up.</p>
+    {% endfor %}
+  </section>
+
+  <section class="school-news card" aria-label="Latest news">
+    <h2 class="section-title">Latest news</h2>
+    {% for post in posts %}
+    <a class="school-post" href="/school/post?id={{ post.id }}">
+      <span class="school-when">{{ post.posted.strftime("%a") }} {{ post.posted.day }} {{ post.posted.strftime("%b") }}</span>
+      <span class="school-title">{{ post.title }}</span>
+    </a>
+    {% else %}
+    <p class="muted cal-empty">No news yet.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+[Unit]
+Description=diary-app: copy the school calendar and news into the diary
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=diary
+Group=diary
+WorkingDirectory=/opt/diary-app
+# Same plain settings as the web app (database path, time zone). The school's
+# addresses are typed into Settings and kept in the database.
+EnvironmentFile=/etc/diary-app/diary-app.env
+StateDirectory=diary-app
+StateDirectoryMode=0700
+ExecStart=/opt/diary-app/.venv/bin/diary-app sync-school
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
