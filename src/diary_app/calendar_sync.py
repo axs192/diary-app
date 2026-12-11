@@ -1,9 +1,10 @@
 """The family calendar: copied from Outlook, then read back by the week.
 
-``sync`` copies the chosen Outlook calendars into the database (the web pages
-never talk to Microsoft). ``events_by_day`` reads a week back, working out
-who each event is for from its title at that moment, so renaming a person
-in Settings changes the calendar at once.
+``sync`` copies the chosen Outlook calendars into the database (showing a
+page never talks to Microsoft). ``events_by_day`` reads a week back, working
+out who each event is for from its title at that moment, so renaming a person
+in Settings changes the calendar at once. ``add_event`` is the one thing
+written back to Outlook.
 
 Titles follow the family's convention ``<Name> : <what>``, for example
 ``Mum : Swimming``. A prefix that is not a family member is a kind of event
@@ -188,6 +189,19 @@ def _split_title(raw: str) -> tuple[str, str] | None:
     return prefix, rest
 
 
+def title_for(person: Person, what: str) -> str:
+    """Writes a title the way the family does, so it reads back as theirs.
+
+    Args:
+        person: Who it is for (``Family`` for everyone).
+        what: What it is.
+
+    Returns:
+        ``<Name> : <what>``.
+    """
+    return f"{person.name} : {what}"
+
+
 def title_prefixes(conn: sqlite3.Connection) -> list[str]:
     """Lists the words that come before the colon in synced event titles.
 
@@ -229,14 +243,7 @@ def sync(
     Returns:
         How it went.
     """
-    window = sync_window(conn)
-    monday = now.date() - datetime.timedelta(days=now.weekday())
-    window_start = datetime.datetime.combine(
-        monday - datetime.timedelta(weeks=window.weeks_back), datetime.time.min
-    )
-    window_end = datetime.datetime.combine(
-        monday + datetime.timedelta(weeks=window.weeks_ahead), datetime.time.min
-    )
+    window_start, window_end = _window_bounds(conn, now.date())
     chosen = {c.id for c in list_calendars(conn) if c.selected}
     try:
         found = client.calendars()
@@ -262,6 +269,41 @@ def sync(
         "Calendar sync: %d calendars shown, %d events", len(fetched), total
     )
     return SyncResult(ok=True, events=total)
+
+
+def add_event(
+    conn: sqlite3.Connection,
+    client: outlook.GraphClient,
+    calendar_id: str,
+    event: outlook.NewEvent,
+    today: datetime.date,
+) -> None:
+    """Adds an event to an Outlook calendar and shows it here at once.
+
+    It is only shown straight away if the calendar is one the diary shows and
+    the date is within the synced weeks; otherwise it is in Outlook now and
+    appears here when a sync reaches it.
+
+    Args:
+        conn: Open database connection.
+        client: Microsoft Graph client.
+        calendar_id: A ``Calendar.id``.
+        event: What to add; see ``title_for`` for the title.
+        today: The current local date.
+
+    Raises:
+        outlook.NeedsSignInError: If someone must sign in to Outlook again.
+        outlook.OutlookError: If Outlook did not accept it.
+    """
+    made = client.create_event(calendar_id, event)
+    window_start, window_end = _window_bounds(conn, today)
+    if made.start >= window_end or made.end <= window_start:
+        return
+    with db.transaction(conn):
+        if any(
+            c.id == calendar_id and c.selected for c in list_calendars(conn)
+        ):
+            _insert_events(conn, calendar_id, [made])
 
 
 def sync_window(conn: sqlite3.Connection) -> SyncWindow:
@@ -449,6 +491,20 @@ def _days_of(event: Event) -> list[datetime.date]:
     ]
 
 
+def _window_bounds(
+    conn: sqlite3.Connection, today: datetime.date
+) -> tuple[datetime.datetime, datetime.datetime]:
+    """The first moment the sync copies, and the first moment it does not."""
+    window = sync_window(conn)
+    monday = today - datetime.timedelta(days=today.weekday())
+    first = monday - datetime.timedelta(weeks=window.weeks_back)
+    after = monday + datetime.timedelta(weeks=window.weeks_ahead)
+    return (
+        datetime.datetime.combine(first, datetime.time.min),
+        datetime.datetime.combine(after, datetime.time.min),
+    )
+
+
 def _iso(moment: datetime.date | datetime.datetime) -> str:
     if not isinstance(moment, datetime.datetime):
         moment = datetime.datetime.combine(moment, datetime.time.min)
@@ -493,25 +549,32 @@ def _store_events(
     # covers.
     conn.execute("DELETE FROM event")
     for calendar_id, events in fetched.items():
-        if calendar_id not in shown:
-            continue
-        conn.executemany(
-            "INSERT OR REPLACE INTO event"
-            " (calendar_id, id, title, starts_at, ends_at, all_day, note)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    calendar_id,
-                    e.id,
-                    e.title,
-                    _iso(e.start),
-                    _iso(e.end),
-                    int(e.all_day),
-                    e.note,
-                )
-                for e in events
-            ],
-        )
+        if calendar_id in shown:
+            _insert_events(conn, calendar_id, events)
+
+
+def _insert_events(
+    conn: sqlite3.Connection,
+    calendar_id: str,
+    events: Sequence[outlook.RawEvent],
+) -> None:
+    conn.executemany(
+        "INSERT OR REPLACE INTO event"
+        " (calendar_id, id, title, starts_at, ends_at, all_day, note)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                calendar_id,
+                e.id,
+                e.title,
+                _iso(e.start),
+                _iso(e.end),
+                int(e.all_day),
+                e.note,
+            )
+            for e in events
+        ],
+    )
 
 
 def _drop_unselected_events(conn: sqlite3.Connection) -> None:

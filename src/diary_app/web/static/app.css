@@ -573,11 +573,19 @@ details[open] > .acc-head .chev { transform: rotate(90deg); }
 .school-news { flex: 2 1 280px; min-width: 0; }
 .school-month { margin: 12px 0 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #5B6661; }
 .school-list { list-style: none; margin: 0; padding: 0; }
-.school-event { display: flex; align-items: baseline; padding: 8px 0; border-top: 1px solid #E1E4DE; }
+.school-event { display: flex; flex-wrap: wrap; align-items: center; padding: 8px 0; border-top: 1px solid #E1E4DE; }
 .school-date { flex: 0 0 72px; font-size: 14px; font-weight: 700; }
 .school-what { flex: 1 1 0; min-width: 0; }
 .school-title { display: block; font-size: 17px; font-weight: 700; line-height: 1.25; overflow-wrap: break-word; }
 .school-when { display: block; color: #5B6661; font-size: 13px; font-weight: 700; }
+/* "Add" sits at the end of the row; opened, it takes a line of its own. */
+.school-add { flex: none; margin-left: 8px; }
+.school-add[open] { flex: 0 0 100%; margin: 8px 0 0; }
+.school-add-head { display: block; min-width: 68px; min-height: 44px; padding: 0 10px; box-sizing: border-box; border: 1px solid #D3D8D0; border-radius: 10px; line-height: 42px; text-align: center; font-size: 14px; font-weight: 700; list-style: none; cursor: pointer; }
+.school-add-head::-webkit-details-marker { display: none; }
+.school-add-head.is-added { border-color: transparent; color: #5B6661; }
+.school-add[open] > .school-add-head { width: 68px; margin-left: auto; background: #EDEFEA; }
+.school-add-form { max-width: 360px; padding-top: 8px; }
 .school-post { display: block; min-height: 44px; padding: 8px 0; border-top: 1px solid #E1E4DE; color: inherit; text-decoration: none; }
 .post-body { max-width: 760px; margin-bottom: 16px; }
 .post-body p { font-size: 18px; line-height: 1.45; overflow-wrap: break-word; }

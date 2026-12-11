@@ -137,7 +137,8 @@ not here yet: they come with the email phase.
 The Calendar tab shows the family's Outlook.com calendar, one week at a time.
 A systemd timer copies the chosen calendars into the database every 15
 minutes (`diary-app sync-calendar`); the pages only read that copy, so they
-never wait for Microsoft. It is read-only. Who an event is for comes from its
+never wait for Microsoft. The only thing written back is a school event you
+choose to add (see School). Who an event is for comes from its
 title, `Mum : Swimming` (a name, a colon, then what it is): another word
 before the colon, as in `Birthday : Nan`, becomes a tag for the whole family,
 and a title with no colon is listed under **Needs a name**. Outlook
@@ -154,7 +155,10 @@ The School tab lists what is coming up at school, grouped by month, beside the
 latest news. Which school is typed into **Settings > School**: the address of
 its calendar feed (`.ics`) and, optionally, of its news page. Nothing about a
 particular school is in the code. A systemd timer reads them every 6 hours
-(`diary-app sync-school`); the pages only read that copy. News posts open
+(`diary-app sync-school`); the pages only read that copy. With Outlook
+connected, each event has an **Add** button: choose who it is for and it goes
+on the family's Outlook calendar as `Name : what`, so it reaches everyone's
+phones. News posts open
 inside the app; attachments and links are offered on phones only, because the
 kitchen iPad is locked to the diary. News is read from the page layout of one
 common school website system, so another school's news page may not work (the

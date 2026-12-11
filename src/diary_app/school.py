@@ -3,6 +3,7 @@
 Which school is a setting the household types in (``set_config``). ``sync``
 copies the calendar feed and the latest news into the database; the web pages
 only read that copy, with ``upcoming``, ``news`` and ``get_post``.
+``add_to_calendar`` puts one of those events on the family's Outlook calendar.
 """
 
 import dataclasses
@@ -11,8 +12,10 @@ import json
 import logging
 import sqlite3
 import urllib.parse
+import uuid
 
-from diary_app import db, school_source
+from diary_app import calendar_sync, db, outlook, school_source
+from diary_app.people import Person
 
 _logger = logging.getLogger(__name__)
 
@@ -21,6 +24,10 @@ _NEWS_URL = "school_news_url"
 _CALENDAR_ERROR = "school_calendar_error"
 _NEWS_ERROR = "school_news_error"
 _SYNCED_AT = "school_synced_at"
+_TARGET_CALENDAR = "school_add_calendar"
+_ONE_HOUR = datetime.timedelta(hours=1)
+# Some school feeds end an event here when they mean "no end time".
+_END_OF_DAY = datetime.time(23, 59)
 _POSTS_KEPT = 10
 _MAX_URL = 500
 
@@ -222,17 +229,136 @@ def upcoming(
         " ORDER BY starts_at, title COLLATE NOCASE, uid",
         (midnight, midnight),
     )
-    return [
-        school_source.SourceEvent(
-            uid=r["uid"],
-            title=r["title"],
-            start=datetime.datetime.fromisoformat(r["starts_at"]),
-            end=datetime.datetime.fromisoformat(r["ends_at"]),
-            all_day=bool(r["all_day"]),
-            url=r["url"],
-        )
-        for r in rows
-    ]
+    return [_event(row) for row in rows]
+
+
+def target_calendar(
+    conn: sqlite3.Connection,
+) -> calendar_sync.Calendar | None:
+    """Says which Outlook calendar school events are added to.
+
+    Args:
+        conn: Open database connection.
+
+    Returns:
+        The chosen calendar if it is still one the diary shows, otherwise the
+        first that is; None if the diary shows none.
+    """
+    shown = [c for c in calendar_sync.list_calendars(conn) if c.selected]
+    chosen = db.get_setting(conn, _TARGET_CALENDAR, "")
+    return next(
+        (c for c in shown if c.id == chosen), shown[0] if shown else None
+    )
+
+
+def set_target_calendar(conn: sqlite3.Connection, calendar_id: str) -> None:
+    """Chooses which Outlook calendar school events are added to.
+
+    Args:
+        conn: Open database connection.
+        calendar_id: The id of a calendar the diary shows.
+
+    Raises:
+        ValueError: If the diary does not show that calendar.
+    """
+    if not any(
+        c.id == calendar_id and c.selected
+        for c in calendar_sync.list_calendars(conn)
+    ):
+        msg = "Choose one of the calendars the diary shows."
+        raise ValueError(msg)
+    db.set_setting(conn, _TARGET_CALENDAR, calendar_id)
+
+
+def added(conn: sqlite3.Connection) -> dict[str, int]:
+    """Says which school events have been added to the family calendar.
+
+    Args:
+        conn: Open database connection.
+
+    Returns:
+        Event ``uid`` to the number of times it has been added. Events never
+        added are absent.
+    """
+    rows = conn.execute("SELECT uid, copies FROM school_added")
+    return {r["uid"]: r["copies"] for r in rows}
+
+
+def add_to_calendar(  # noqa: PLR0913 (what to add, for whom, and with what)
+    conn: sqlite3.Connection,
+    client: outlook.GraphClient,
+    uid: str,
+    person: Person,
+    today: datetime.date,
+    *,
+    copies: int = 0,
+) -> None:
+    """Puts a school event on the family's Outlook calendar.
+
+    An all-day event stays all-day. A timed one with no real end time lasts an
+    hour. The school's page about it goes in the notes. It goes on
+    ``target_calendar``.
+
+    Asking twice adds it once: nothing happens if it has already been added
+    more than ``copies`` times.
+
+    Args:
+        conn: Open database connection.
+        client: Microsoft Graph client.
+        uid: The event's ``uid``, from ``upcoming``.
+        person: Who it is for.
+        today: The current local date.
+        copies: How many times it had been added when the person asked, so
+            pass ``added(conn)``'s count to add another on purpose.
+
+    Raises:
+        LookupError: If the school no longer lists the event.
+        ValueError: If there is no calendar to add it to.
+        outlook.NeedsSignInError: If someone must sign in to Outlook again.
+        outlook.OutlookError: If Outlook did not accept it.
+    """
+    row = conn.execute(
+        "SELECT * FROM school_event WHERE uid = ?", (uid,)
+    ).fetchone()
+    if row is None:
+        msg = "That event is no longer in the school calendar."
+        raise LookupError(msg)
+    calendar = target_calendar(conn)
+    if calendar is None:
+        msg = "Tick a calendar in Settings > Calendar first."
+        raise ValueError(msg)
+    if added(conn).get(uid, 0) > copies:
+        return
+    event = _event(row)
+    end = event.end
+    if not event.all_day and (
+        end <= event.start
+        or (end.date() == event.start.date() and end.time() == _END_OF_DAY)
+    ):
+        end = event.start + _ONE_HOUR
+    title = calendar_sync.title_for(person, event.title)
+    # The same request gives the same id, so if Outlook's reply is lost,
+    # trying again does not make a second event.
+    request = f"{calendar.id}\n{title}\n{event.start}\n{copies}\n{uid}"
+    calendar_sync.add_event(
+        conn,
+        client,
+        calendar.id,
+        outlook.NewEvent(
+            title,
+            event.start,
+            end,
+            all_day=event.all_day,
+            note=event.url,
+            request_id=str(uuid.uuid5(uuid.NAMESPACE_URL, request)),
+        ),
+        today,
+    )
+    conn.execute(
+        "INSERT INTO school_added (uid, copies) VALUES (?, 1)"
+        " ON CONFLICT(uid) DO UPDATE SET copies = copies + 1",
+        (uid,),
+    )
 
 
 def news(conn: sqlite3.Connection) -> list[Post]:
@@ -264,6 +390,17 @@ def get_post(conn: sqlite3.Connection, post_id: int) -> Post | None:
         "SELECT * FROM school_post WHERE id = ?", (post_id,)
     ).fetchone()
     return _post(row) if row else None
+
+
+def _event(row: sqlite3.Row) -> school_source.SourceEvent:
+    return school_source.SourceEvent(
+        uid=row["uid"],
+        title=row["title"],
+        start=datetime.datetime.fromisoformat(row["starts_at"]),
+        end=datetime.datetime.fromisoformat(row["ends_at"]),
+        all_day=bool(row["all_day"]),
+        url=row["url"],
+    )
 
 
 def _address(text: str) -> str:

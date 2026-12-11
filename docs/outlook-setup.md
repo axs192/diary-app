@@ -1,7 +1,8 @@
 # Connecting the family Outlook calendar
 
 The diary copies the family's Outlook.com calendar every 15 minutes and shows
-it on the **Calendar** tab. It only reads: it never changes the calendar.
+it on the **Calendar** tab. The only thing it ever writes is a school event
+you choose to add on the **School** tab; it never edits or deletes anything.
 Do this once. The family calendar is a **personal Outlook.com account**
 (not a work or school one), which decides a few of the choices below.
 
@@ -19,7 +20,7 @@ Do this once. The family calendar is a **personal Outlook.com account**
 3. **Authentication > Advanced settings:** set **Allow public client flows**
    to **Yes**. There is no client secret and nothing to store besides the id.
 4. **API permissions > Add a permission > Microsoft Graph > Delegated:**
-   `Calendars.Read` and `Mail.Send` (the second is for the reminder emails
+   `Calendars.ReadWrite` and `Mail.Send` (the second is for the reminder emails
    planned for a later phase; asking now means you only sign in once).
    Do **not** use *Application* permissions: they cannot reach a personal
    mailbox.
@@ -75,6 +76,21 @@ default 1) and **Weeks ahead to keep** (1 to 12, default 2). Weeks are counted
 from this week's Monday, so 2 ahead is this week and next. Change them and
 press **Save**; the next sync (or **Sync now**) applies them and drops events
 outside the new range. Pages for weeks outside it show nothing.
+
+## Upgrading from the read-only version
+
+Adding school events needs permission to write to the calendar. If you set
+this up when the diary only read it, do this once:
+
+1. In <https://entra.microsoft.com>, open your app under **App registrations**,
+   then **API permissions > Add a permission > Microsoft Graph > Delegated**,
+   tick `Calendars.ReadWrite` and press **Add permissions**.
+2. Update the server (`deploy/deploy.sh`).
+3. Sign in again with the command in step 3 above, and accept the new
+   permission.
+
+Between steps 2 and 3 the calendar says **"Outlook needs signing in again"**
+and keeps showing its last copy.
 
 ## How events are matched to people
 
