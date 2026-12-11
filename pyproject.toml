@@ -37,6 +37,12 @@ dev = [
     "semgrep>=1.79.0",
 ]
 
+[tool.uv]
+# semgrep (dev only) pins wcmatch~=8.3, which has a ReDoS advisory fixed in
+# 11.2. It uses wcmatch only to match include/exclude paths, which behaves the
+# same on 11.x. Drop this once semgrep allows a fixed version.
+override-dependencies = ["wcmatch>=11.2,<12"]
+
 [tool.ruff]
 line-length = 80
 src = ["src", "tests"]
