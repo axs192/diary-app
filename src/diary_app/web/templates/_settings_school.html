@@ -14,6 +14,15 @@
     <input class="input" id="school-news" name="news_url" type="text" inputmode="url" autocapitalize="none" autocorrect="off" maxlength="500" value="{{ school_config.news_url }}" placeholder="https://www.example.org/News">
     <button class="btn btn-primary accent-bg" type="submit">Save</button>
   </form>
+  {% if school_calendars|length > 1 %}
+  <form class="card" method="post" action="/settings/school/calendar">
+    <label class="label" for="school-add-calendar">Add school events to this calendar</label>
+    <select class="input" id="school-add-calendar" name="calendar">
+      {% for c in school_calendars %}<option value="{{ c.id }}"{% if school_target and c.id == school_target.id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary accent-bg" type="submit">Save calendar</button>
+  </form>
+  {% endif %}
   <form method="post" action="/settings/school/sync">
     <button class="btn" type="submit">Sync now</button>
   </form>

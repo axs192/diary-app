@@ -19,11 +19,14 @@
 <div class="school row">
   <section class="school-events card" aria-label="Coming up at school">
     <h2 class="section-title">Coming up</h2>
+    {% if connected and not add_to %}
+    <p class="muted">To add these to your calendar, tick it in <a href="/settings?section=calendar">Settings &rsaquo; Calendar</a>.</p>
+    {% endif %}
     {% for month, events in months %}
     <h3 class="school-month">{{ month }}</h3>
     <ul class="school-list">
       {% for e in events %}
-      <li class="school-event">
+      <li class="school-event" id="{{ e.uid|anchor }}">
         <span class="school-date">{{ e.start.strftime("%a") }} {{ e.start.day }}</span>
         <span class="school-what">
           <span class="school-title">{{ e.title }}</span>
@@ -33,6 +36,25 @@
           <span class="school-when">to {{ (e|last_day).strftime("%a") }} {{ (e|last_day).day }}{% if (e|last_day).month != e.start.month %} {{ (e|last_day).strftime("%b") }}{% endif %}</span>
           {% endif %}
         </span>
+        {% if add_to %}
+        {% set copies = added.get(e.uid, 0) %}
+        <details class="school-add">
+          <summary class="school-add-head{% if copies %} is-added{% endif %}">{% if copies %}Added ✓{% else %}Add{% endif %}</summary>
+          <form class="school-add-form" method="post" action="/school/add">
+            <input type="hidden" name="uid" value="{{ e.uid }}">
+            <input type="hidden" name="copies" value="{{ copies }}">
+            {% if copies %}
+            <p class="muted">It's on your calendar. If you've deleted it in Outlook, you can add it again.</p>
+            {% endif %}
+            <label class="label" for="who-{{ e.uid|anchor }}">Who is it for?</label>
+            <select class="input" id="who-{{ e.uid|anchor }}" name="person">
+              {% for p in people %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-primary accent-bg" type="submit">{% if copies %}Add it again{% else %}Add to calendar{% endif %}</button>
+            <p class="muted">Goes on the {{ add_to.name }} calendar in Outlook.</p>
+          </form>
+        </details>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>

@@ -1,13 +1,14 @@
 """A fake Microsoft Graph server for tests (the one mocked boundary).
 
-``FakeGraph`` answers the two calls the app makes, as real Graph does:
-``GET /me/calendars`` and ``GET /me/calendars/{id}/calendarView`` (with
-paging through ``@odata.nextLink``). It records every request so tests can
-check headers and how often it was called.
+``FakeGraph`` answers the calls the app makes, as real Graph does:
+``GET /me/calendars``, ``GET /me/calendars/{id}/calendarView`` (with paging
+through ``@odata.nextLink``) and ``POST /me/calendars/{id}/events``. It
+records every request so tests can check headers and how often it was called.
 """
 
 import dataclasses
 import datetime
+import json
 import zoneinfo
 
 import httpx
@@ -71,6 +72,9 @@ class FakeGraph:
         failures: Status codes to answer with first, one per request, before
             behaving normally (e.g. ``[429]``).
         retry_after: ``Retry-After`` header sent with a 429.
+        read_only: Calendar ids that refuse new events.
+        lost_replies: How many creations to carry out and then answer with a
+            503, as when the reply goes missing on the way back.
         requests: Every request seen, oldest first.
     """
 
@@ -81,7 +85,12 @@ class FakeGraph:
     page_size: int = 100
     failures: list[int] = dataclasses.field(default_factory=list)
     retry_after: str | None = None
+    read_only: set[str] = dataclasses.field(default_factory=set)
+    lost_replies: int = 0
     requests: list[httpx.Request] = dataclasses.field(default_factory=list)
+    _transactions: dict[str, dict[str, object]] = dataclasses.field(
+        default_factory=dict
+    )
 
     def client(self) -> httpx.Client:
         """Returns an ``httpx.Client`` that talks to this fake."""
@@ -90,6 +99,12 @@ class FakeGraph:
     def calendar_view_calls(self) -> list[httpx.Request]:
         """The calendarView requests seen so far."""
         return [r for r in self.requests if "calendarView" in r.url.path]
+
+    def creations(self) -> list[dict[str, object]]:
+        """The JSON bodies sent to create events, oldest first."""
+        return [
+            json.loads(r.content) for r in self.requests if r.method == "POST"
+        ]
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -100,6 +115,8 @@ class FakeGraph:
                 headers["Retry-After"] = self.retry_after
             return httpx.Response(status, headers=headers, json={})
         path = request.url.path
+        if request.method == "POST" and path.endswith("/events"):
+            return self._create(request)
         if path.endswith("/me/calendars"):
             return httpx.Response(
                 200,
@@ -113,6 +130,33 @@ class FakeGraph:
         if path.endswith("/calendarView"):
             return self._calendar_view(request)
         return httpx.Response(404, json={})
+
+    def _create(self, request: httpx.Request) -> httpx.Response:
+        calendar_id = request.url.path.split("/calendars/")[1].split("/")[0]
+        if calendar_id not in self.calendars:
+            return httpx.Response(404, json={})
+        if calendar_id in self.read_only:
+            return httpx.Response(403, json={})
+        sent = json.loads(request.content)
+        transaction = sent.get("transactionId", "")
+        event = self._transactions.get(transaction) if transaction else None
+        if event is None:
+            stored = self.events.setdefault(calendar_id, [])
+            event = graph_event(
+                f"new-{len(stored) + 1}",
+                sent["subject"],
+                sent["start"]["dateTime"],
+                sent["end"]["dateTime"],
+                all_day=sent["isAllDay"],
+                note=sent["body"]["content"][:255],
+            )
+            stored.append(event)
+            if transaction:
+                self._transactions[transaction] = event
+        if self.lost_replies:
+            self.lost_replies -= 1
+            return httpx.Response(503, json={})
+        return httpx.Response(201, json=event)
 
     def _calendar_view(self, request: httpx.Request) -> httpx.Response:
         calendar_id = request.url.path.split("/calendars/")[1].split("/")[0]

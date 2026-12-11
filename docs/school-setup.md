@@ -44,6 +44,25 @@ journalctl -u diary-school -n 20 --no-pager     # what the last sync said
   phone. The kitchen iPad is locked to the diary, so it only names them.
   The diary never downloads attachments.
 
+## Adding events to your calendar
+
+This needs the [Outlook calendar](outlook-setup.md) connected, with the
+permission to write to it (see *Upgrading from the read-only version* there).
+
+Press **Add** beside an event, choose who it is for, then **Add to calendar**.
+It goes into Outlook as `Name : what`, on the calendar you ticked in
+**Settings > Calendar** (if you ticked more than one, choose which in
+**Settings > School**).
+
+- All-day events stay all-day. A time with no end lasts an hour.
+- The school's page about the event, if it has one, goes in the notes.
+- The row then says **Added ✓**. If you delete it in Outlook, open the row and
+  press **Add it again**.
+- An event further ahead than your synced weeks is in Outlook straight away,
+  and shows on the diary's Calendar tab once it is within them.
+- If the school later moves or cancels it, change your calendar in Outlook:
+  the diary does not edit or delete events.
+
 ## If something is wrong
 
 | Message | What to do |

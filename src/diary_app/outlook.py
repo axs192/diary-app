@@ -1,4 +1,4 @@
-"""Talking to Microsoft: signing in, and reading calendars through Graph.
+"""Talking to Microsoft: signing in, and using calendars through Graph.
 
 This is the only module that knows about Microsoft. The rest of the app sees
 ``GraphClient`` (calendars and events), ``MsalTokenSource`` (an access token
@@ -28,8 +28,9 @@ import msal
 _logger = logging.getLogger(__name__)
 
 AUTHORITY = "https://login.microsoftonline.com/consumers"
-# Mail.Send is for the reminder emails; asking now means signing in once.
-SCOPES = ("Calendars.Read", "Mail.Send")
+# ReadWrite is for adding school events to the calendar. Mail.Send is for the
+# reminder emails; asking now means signing in once.
+SCOPES = ("Calendars.ReadWrite", "Mail.Send")
 _GRAPH = "https://graph.microsoft.com/v1.0"
 _PAGE_SIZE = 100
 _ATTEMPTS = 3
@@ -82,6 +83,29 @@ class RawEvent:
     note: str = ""
 
 
+@dataclasses.dataclass(frozen=True)
+class NewEvent:
+    """An event to put on an Outlook calendar.
+
+    Attributes:
+        title: The subject line.
+        start: Local start (midnight for an all-day event).
+        end: Local end, exclusive (a later midnight for an all-day event).
+        all_day: Whether it has dates rather than times.
+        note: Plain text for the event's notes.
+        request_id: A name for this act of adding. Sending the same one again
+            does not make a second event, so a failed send can safely be
+            repeated. Empty means no such protection.
+    """
+
+    title: str
+    start: datetime.datetime
+    end: datetime.datetime
+    all_day: bool = False
+    note: str = ""
+    request_id: str = ""
+
+
 class TokenSource(Protocol):
     """Anything that can hand out a current Graph access token."""
 
@@ -96,7 +120,7 @@ class TokenSource(Protocol):
 
 
 class GraphClient:
-    """Reads calendars and events from Microsoft Graph.
+    """Reads calendars and events from Microsoft Graph, and adds events.
 
     Paging, retries after rate limits, and the time zone are handled here,
     so callers just ask for calendars and events.
@@ -171,6 +195,53 @@ class GraphClient:
         )
         return [_raw_event(row) for row in rows]
 
+    def create_event(self, calendar_id: str, event: NewEvent) -> RawEvent:
+        """Adds an event to a calendar.
+
+        A busy or failing Microsoft is retried only when the event has a
+        ``request_id``, since otherwise a retry could add it twice.
+
+        Args:
+            calendar_id: A ``CalendarInfo.id``.
+            event: What to add.
+
+        Returns:
+            The event as Outlook stored it.
+
+        Raises:
+            NeedsSignInError: If the saved sign-in no longer works.
+            OutlookError: If the calendar is missing or read-only, or
+                Microsoft fails or cannot be reached.
+        """
+        body: dict[str, object] = {
+            "subject": event.title,
+            "body": {"contentType": "text", "content": event.note},
+            "start": self._graph_moment(event.start),
+            "end": self._graph_moment(event.end),
+            "isAllDay": event.all_day,
+        }
+        if event.request_id:
+            body["transactionId"] = event.request_id
+        response = self._send(
+            "POST",
+            f"{_GRAPH}/me/calendars/{calendar_id}/events",
+            body=body,
+            retry=bool(event.request_id),
+        )
+        if response.status_code == httpx.codes.FORBIDDEN:
+            msg = "Microsoft would not allow adding to that calendar."
+            raise OutlookError(msg)
+        if response.status_code == httpx.codes.CONFLICT:
+            msg = "Outlook may already have that event. Check your calendar."
+            raise OutlookError(msg)
+        return _raw_event(_checked_json(response))
+
+    def _graph_moment(self, moment: datetime.datetime) -> dict[str, str]:
+        return {
+            "dateTime": moment.isoformat(timespec="seconds"),
+            "timeZone": self._timezone,
+        }
+
     def _with_offset(self, moment: datetime.datetime) -> str:
         # Graph reads a time with no offset as UTC, which is an hour out in
         # summer, so say which zone the caller meant.
@@ -185,7 +256,9 @@ class GraphClient:
         next_url: str | None = url
         first_params: dict[str, str | int] | None = params
         while next_url:
-            body = self._get(next_url, first_params)
+            body = _checked_json(
+                self._send("GET", next_url, params=first_params)
+            )
             value = body.get("value")
             if isinstance(value, list):
                 rows.extend(value)
@@ -194,23 +267,32 @@ class GraphClient:
             first_params = None  # a next link already carries its query
         return rows
 
-    def _get(
-        self, url: str, params: dict[str, str | int] | None
-    ) -> dict[str, object]:
+    def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        body: dict[str, object] | None = None,
+        retry: bool = True,
+    ) -> httpx.Response:
         headers = {
             "Authorization": f"Bearer {self._tokens.token()}",
             "Prefer": f'outlook.timezone="{self._timezone}"',
         }
-        for attempt in range(1, _ATTEMPTS + 1):
+        attempts = _ATTEMPTS if retry else 1
+        for attempt in range(1, attempts + 1):
             try:
-                response = self._http.get(url, params=params, headers=headers)
+                response = self._http.request(
+                    method, url, params=params, json=body, headers=headers
+                )
             except httpx.HTTPError as exc:
                 msg = f"Could not reach Microsoft ({type(exc).__name__})."
                 raise OutlookError(msg) from exc
-            if response.status_code in _RETRY_STATUSES and attempt < _ATTEMPTS:
+            if response.status_code in _RETRY_STATUSES and attempt < attempts:
                 self._sleep(_wait_seconds(response, attempt))
                 continue
-            return _checked_json(response)
+            return response
         msg = "Microsoft kept refusing; try again later."  # pragma: no cover
         raise OutlookError(msg)  # pragma: no cover
 
