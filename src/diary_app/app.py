@@ -17,6 +17,7 @@ from starlette.types import Scope
 from diary_app import config, outlook, planner, security
 from diary_app.web import calendar as calendar_web
 from diary_app.web import meals, pages, recipe_pages, shopping
+from diary_app.web import school as school_web
 from diary_app.web import today as today_web
 
 _logger = logging.getLogger(__name__)
@@ -104,10 +105,11 @@ def create_app(
     Args:
         settings: Configuration to use. When omitted, settings are loaded
             from the environment.
-        http_client: Client for recipe imports. Tests pass one with a mock
-            transport; when omitted, a real client is made on first use.
-        resolve: Turns a host name into IP addresses for the import
-            safety check. Defaults to the system resolver.
+        http_client: Client for recipe imports and the school website.
+            Tests pass one with a mock transport; when omitted, a real client
+            is made on first use.
+        resolve: Turns a host name into IP addresses for the safety check
+            on those fetches. Defaults to the system resolver.
         today: Returns today's date, for the shopping pages. Tests pass a
             fixed date; the default is the real one.
         graph: Microsoft Graph client for the calendar. Tests pass one wired
@@ -135,6 +137,7 @@ def create_app(
     app.state.http_client = http_client
     app.state.resolve = resolve
     app.state.today = today
+    app.state.timezone = settings.timezone
     app.state.graph = graph or _graph_from(settings)
     # The one place to swap in a different (e.g. AI-backed) suggester.
     app.state.suggester = planner.RuleBasedSuggester()
@@ -169,6 +172,7 @@ def create_app(
     app.include_router(recipe_pages.router)
     app.include_router(shopping.router)
     app.include_router(calendar_web.router)
+    app.include_router(school_web.router)
     app.include_router(today_web.router)
 
     @app.get("/")

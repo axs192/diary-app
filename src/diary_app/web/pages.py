@@ -16,6 +16,7 @@ from diary_app import (
 )
 from diary_app.web import calendar as calendar_web
 from diary_app.web import common
+from diary_app.web import school as school_web
 
 router = fastapi.APIRouter()
 protected = common.protected_router()
@@ -25,6 +26,7 @@ _SECTIONS = (
     ("colour", "App colour"),
     ("people", "People & colours"),
     ("calendar", "Calendar"),
+    ("school", "School"),
     ("sites", "Recipe sites"),
     ("device", "This device"),
 )
@@ -111,6 +113,7 @@ def show_settings(
         today_range=today.get_range(conn),
         show_notes=today.get_show_notes(conn),
         **calendar_web.settings_context(request, conn),
+        **school_web.settings_context(request, conn),
     )
 
 

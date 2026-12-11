@@ -47,34 +47,14 @@ def clock(moment: datetime.datetime) -> str:
 common.TEMPLATES.env.filters["clock"] = clock
 
 
-def _now(request: fastapi.Request) -> datetime.datetime:
-    # The date comes from the injectable "today" so tests can fix it.
-    today = request.app.state.today()
-    return datetime.datetime.combine(
-        today,
-        datetime.datetime.now().time(),
-    )
-
-
 def banner(request: fastapi.Request, conn: sqlite3.Connection) -> Banner:
     """Says how the link to Outlook stands, for the pages that show events."""
     status = calendar_sync.status(conn)
-    today = request.app.state.today()
-    if status.synced_at is None:
-        synced = "Not synced yet"
-    else:
-        when = status.synced_at
-        day = (
-            "today"
-            if when.date() == today
-            else f"{when:%a} {when.day} {when:%b}"
-        )
-        synced = f"Synced {day} {when:%H:%M}"
     return Banner(
         connected=request.app.state.graph is not None,
         problem=status.error,
         needs_sign_in=status.needs_sign_in,
-        synced=synced,
+        synced=common.synced_text(status.synced_at, request.app.state.today()),
     )
 
 
@@ -167,5 +147,5 @@ def submit_sync_now(
     graph = request.app.state.graph
     if graph is None:
         return common.rejected(request, conn, _NOT_CONNECTED, _SETTINGS_URL)
-    calendar_sync.sync(conn, graph, _now(request))
+    calendar_sync.sync(conn, graph, common.now(request))
     return common.back_to(_SETTINGS_URL)

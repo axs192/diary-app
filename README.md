@@ -89,6 +89,7 @@ root fails with "dubious ownership"), then restart:
 ```bash
 runuser -u diary -- git -C /opt/diary-app fetch origin <branch>
 runuser -u diary -- git -C /opt/diary-app reset --hard origin/<branch>
+(cd /opt/diary-app && runuser -u diary -- uv sync --frozen --no-dev)   # new packages
 systemctl restart diary-app
 ```
 
@@ -146,6 +147,19 @@ registration, `diary-app login-outlook`, the timer, choosing calendars) is in
 rest of the app works as before and the Calendar tab says it is not connected.
 How far back and ahead to copy (default last week, this week and next) is a
 setting in Settings > Calendar.
+
+## School
+
+The School tab lists what is coming up at school, grouped by month, beside the
+latest news. Which school is typed into **Settings > School**: the address of
+its calendar feed (`.ics`) and, optionally, of its news page. Nothing about a
+particular school is in the code. A systemd timer reads them every 6 hours
+(`diary-app sync-school`); the pages only read that copy. News posts open
+inside the app; attachments and links are offered on phones only, because the
+kitchen iPad is locked to the diary. News is read from the page layout of one
+common school website system, so another school's news page may not work (the
+calendar feed is a standard and should). Repeating events in a feed show their
+first date only. Setup is in [docs/school-setup.md](docs/school-setup.md).
 
 ## Shopping and the pantry
 

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Diary · {{ post.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="eyebrow">{{ post.posted.strftime("%A") }} {{ post.posted.day }} {{ post.posted.strftime("%B") }}</div>
+  <h1 class="title">{{ post.title }}</h1>
+</div>
+<article class="card post-body">
+  {% for paragraph in post.paragraphs %}<p>{{ paragraph }}</p>
+  {% endfor %}
+  {% if not post.read %}
+  <p class="muted">The diary couldn't read this post yet. It will try again at the next sync.</p>
+  {% elif not post.paragraphs and not post.links %}
+  <p class="muted">This post has no text. It may be a picture.</p>
+  {% endif %}
+  {# The tablet is locked to this app, so a link away from it would not open. #}
+  {% if post.links or not post.read %}
+  <p class="muted tablet-only">Open this post on your phone to see {% if post.links %}{% for link in post.links %}{{ link.label }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}it on the school's website{% endif %}.</p>
+  {% endif %}
+  <div class="post-links phone-only">
+    {% for link in post.links %}
+    <a class="post-link" href="{{ link.url }}" rel="noopener noreferrer">{{ link.label }}</a>
+    {% endfor %}
+    <a class="post-link" href="{{ post.url }}" rel="noopener noreferrer">See it on the school's website</a>
+  </div>
+</article>
+<a class="btn" href="/school">&larr; Back</a>
+{% endblock %}

@@ -1,0 +1,10 @@
+[Unit]
+Description=diary-app: refresh the school calendar and news every 6 hours
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=6h
+Unit=diary-school.service
+
+[Install]
+WantedBy=timers.target

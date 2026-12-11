@@ -1,0 +1,21 @@
+<details class="acc settings-section" id="section-school"{% if section == 'school' %} open{% endif %}>
+  <summary class="acc-head"><span class="acc-row"><span>School</span>{{ chevron() }}</span></summary>
+  <div class="acc-body">
+  <p class="muted">Show your school's events and news on the School tab. Leave a box empty to leave that part out.</p>
+  {% for problem in school_problems %}
+  <p class="error">{{ problem }}</p>
+  {% endfor %}
+  <p class="muted">{{ school_synced }}. It also refreshes by itself every 6 hours.</p>
+  <form class="card" method="post" action="/settings/school">
+    <label class="label" for="school-calendar">Calendar feed address</label>
+    <input class="input" id="school-calendar" name="calendar_url" type="text" inputmode="url" autocapitalize="none" autocorrect="off" maxlength="500" value="{{ school_config.calendar_url }}" placeholder="https://www.example.org/calendar.ics">
+    <p class="muted">Look for "Subscribe" or "iCal" on the school's calendar page. The address usually ends in .ics.</p>
+    <label class="label" for="school-news">News page address</label>
+    <input class="input" id="school-news" name="news_url" type="text" inputmode="url" autocapitalize="none" autocorrect="off" maxlength="500" value="{{ school_config.news_url }}" placeholder="https://www.example.org/News">
+    <button class="btn btn-primary accent-bg" type="submit">Save</button>
+  </form>
+  <form method="post" action="/settings/school/sync">
+    <button class="btn" type="submit">Sync now</button>
+  </form>
+  </div>
+</details>

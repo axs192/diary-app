@@ -5,7 +5,6 @@ import sqlite3
 from typing import Annotated
 
 import fastapi
-import httpx
 from fastapi import responses
 
 from diary_app import (
@@ -87,13 +86,6 @@ def _form_page(  # noqa: PLR0913
     )
 
 
-def _http_client(request: fastapi.Request) -> httpx.Client:
-    if request.app.state.http_client is None:
-        request.app.state.http_client = httpx.Client()
-    client: httpx.Client = request.app.state.http_client
-    return client
-
-
 @router.get("/recipes/new")
 def show_new_recipe(
     request: fastapi.Request, conn: common.Db
@@ -144,7 +136,7 @@ def submit_import(
     try:
         draft = recipe_import.fetch_draft(
             url,
-            _http_client(request),
+            common.http_client(request),
             request.app.state.resolve,
             allowed_hosts=allowed,
         )

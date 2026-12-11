@@ -5,6 +5,7 @@ redirect, so the pages work on iOS 9 Safari without form scripting. The only
 script is static/app.js, which keeps link taps inside the Home Screen app.
 """
 
+import datetime
 import pathlib
 import sqlite3
 import urllib.parse
@@ -12,6 +13,7 @@ from collections.abc import Iterator
 from typing import Annotated
 
 import fastapi
+import httpx
 from fastapi import responses, templating
 
 from diary_app import db, security, theme
@@ -25,6 +27,7 @@ NAV = (
     ("Meals", "/meals"),
     ("Shopping", "/shopping"),
     ("Calendar", "/calendar"),
+    ("School", "/school"),
     ("Settings", "/settings"),
 )
 APP_COLOUR_KEY = "app_colour"
@@ -100,6 +103,38 @@ def render_fragment(
         The rendered fragment.
     """
     return TEMPLATES.TemplateResponse(request, template, context)
+
+
+def http_client(request: fastapi.Request) -> httpx.Client:
+    """Returns the app's client for fetching from other websites.
+
+    Made on first use unless the app was given one.
+    """
+    if request.app.state.http_client is None:
+        request.app.state.http_client = httpx.Client()
+    client: httpx.Client = request.app.state.http_client
+    return client
+
+
+def now(request: fastapi.Request) -> datetime.datetime:
+    """The current time on the app's injectable date, so tests can fix it."""
+    return datetime.datetime.combine(
+        request.app.state.today(), datetime.datetime.now().time()
+    )
+
+
+def synced_text(
+    synced_at: datetime.datetime | None, today: datetime.date
+) -> str:
+    """Says when something was last copied: ``Synced today 14:05``."""
+    if synced_at is None:
+        return "Not synced yet"
+    day = (
+        "today"
+        if synced_at.date() == today
+        else f"{synced_at:%a} {synced_at.day} {synced_at:%b}"
+    )
+    return f"Synced {day} {synced_at:%H:%M}"
 
 
 def back_to(url: str) -> responses.RedirectResponse:
